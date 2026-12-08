@@ -1,4 +1,4 @@
-name: Image építése
+name: Image-ek építése
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
     tags: ['v*']
   pull_request:
   schedule:
-    # Hetente újraépül, hogy az nginx biztonsági frissítései bekerüljenek
+    # Hetente újraépül, hogy az alap image-ek biztonsági frissítései bekerüljenek
     - cron: '17 3 * * 1'
   workflow_dispatch:
 
@@ -17,8 +17,22 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [httpsd, nginxs]
     steps:
       - uses: actions/checkout@v6
+
+      - name: Próba futtatás
+        run: |
+          docker build -f ${{ matrix.image }}/Dockerfile -t teszt .
+          docker run -d --name teszt -p 8080:80 -p 8443:443 teszt
+          sleep 3
+          docker logs teszt
+          curl -sI http://localhost:8080 | grep -i '^location: https://'
+          curl -sk https://localhost:8443 | grep -q 'Működik a'
+          docker rm -f teszt
 
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
@@ -35,7 +49,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
@@ -45,17 +59,10 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          file: ${{ matrix.image }}/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-
-      - name: Próba futtatás
-        if: github.event_name == 'pull_request'
-        run: |
-          docker build -t teszt .
-          docker run -d --name teszt -p 8080:80 -p 8443:443 teszt
-          sleep 3
-          docker logs teszt
-          curl -sI http://localhost:8080 | grep -i '^location: https://'
-          curl -sk https://localhost:8443 | grep -q 'HTTPS'
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
