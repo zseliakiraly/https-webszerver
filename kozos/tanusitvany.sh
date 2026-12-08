@@ -9,7 +9,7 @@ CRT="$CERT_DIR/server.crt"
 KEY="$CERT_DIR/server.key"
 
 if [ -f "$CRT" ] && [ -f "$KEY" ]; then
-    echo "[tanúsítvány] Meglévő tanúsítvány: $CRT"
+    echo "[tanúsítvány] Meglévő tanúsítvány: $CRT" >&2
 else
     mkdir -p "$CERT_DIR" 2>/dev/null || true
     if ! [ -w "$CERT_DIR" ]; then
@@ -26,7 +26,7 @@ else
         SAN="$SAN,DNS:$NAME"
     fi
 
-    echo "[tanúsítvány] Önaláírt tanúsítvány készül: CN=$NAME ($SAN)"
+    echo "[tanúsítvány] Önaláírt tanúsítvány készül: CN=$NAME ($SAN)" >&2
     openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
         -keyout "$KEY" -out "$CRT" \
         -subj "/CN=$NAME" -addext "subjectAltName=$SAN" \
