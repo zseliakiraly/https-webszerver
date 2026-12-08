@@ -1,0 +1,61 @@
+name: Image építése
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  schedule:
+    # Hetente újraépül, hogy az nginx biztonsági frissítései bekerüljenek
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Bejelentkezés a ghcr.io-ra
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Címkék
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=ref,event=pr
+
+      - name: Építés (és feltöltés)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Próba futtatás
+        if: github.event_name == 'pull_request'
+        run: |
+          docker build -t teszt .
+          docker run -d --name teszt -p 8080:80 -p 8443:443 teszt
+          sleep 3
+          docker logs teszt
+          curl -sI http://localhost:8080 | grep -i '^location: https://'
+          curl -sk https://localhost:8443 | grep -q 'HTTPS'
